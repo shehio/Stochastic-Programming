@@ -4,12 +4,9 @@ import math
 import FinancialComponents
 import PortfolioFactory
 
-RetirementAge = 67
-TargetMoney = 2079 # remove from here
-
 class ValueFunction:
 
-    def __init__(self, money_lower_bound, money_upper_bound, step):
+    def __init__(self, money_lower_bound, money_upper_bound, step, retirement_age, target_money):
         self.money_lower_bound = money_lower_bound
         self.money_upper_bound = money_upper_bound
         self.value_function = {}
@@ -18,14 +15,16 @@ class ValueFunction:
         self.portfolios = factory.get_available_portfolios()
         self.financial_components = FinancialComponents.FinancialComponents()
         self.step = step
+        self.retirement_age = retirement_age
+        self.target_money = target_money
         self.sets = 0
         return
 
     # Sorry for the optional argument but python doesn't allow overloads obviously.
     def get_value_function(self, age, money, portfolio): # should be named get or set.
-        if age == RetirementAge:
+        if age == self.retirement_age:
             if age not in self.value_function.keys() or money not in self.value_function[age].keys():
-                self.set_value_function(age, money, self.financial_components.get_shortfall_utility(money, TargetMoney), None)
+                self.set_value_function(age, money, self.financial_components.get_shortfall_utility(money, self.target_money), None)
             return self.value_function[age][money]
         elif age not in self.value_function.keys() or money not in self.value_function[age].keys() or portfolio not in self.value_function[age][money]:
             self.set_value_function(age, money, 0, portfolio)
@@ -79,7 +78,7 @@ class ValueFunction:
             for money in self.value_function[age].keys():
                 if money >= self.money_upper_bound or money <= self.money_lower_bound:
                     continue
-                if age == RetirementAge:
+                if age == self.retirement_age:
                     for portfolio in range(portfolio_start, portfolio_start + portfolios):
                         value_function_matrix[age - age_start][money - money_start][portfolio - portfolio_start]\
                             = self.value_function[age][money]

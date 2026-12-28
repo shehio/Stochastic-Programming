@@ -1,12 +1,9 @@
 import numpy as np
 import time
-import math
 import ValueFunction
 import FinancialComponents
 import Policy
 import ClientHelper
-
-RetirementAge = 67
 
 
 class ValueFunctionCalculator:
@@ -18,12 +15,22 @@ class ValueFunctionCalculator:
         self.money_lower_bound = money_lower_bound
         self.money_upper_bound = money_upper_bound
         self.portfolios = portfolios
-        self.value_function = ValueFunction.ValueFunction(self.money_lower_bound, self.money_upper_bound, self.step)
         self.financial_components = FinancialComponents.FinancialComponents()
-        self.policy = Policy.Policy()
+        self.caches = {}
+        return
+
+    # The computed states are only valid for one horizon and target, so clients share them only if both match.
+    def select_caches(self, client):
+        key = (client.retirement_age, client.target_money)
+        if key not in self.caches:
+            value_function = ValueFunction.ValueFunction(
+                self.money_lower_bound, self.money_upper_bound, self.step, client.retirement_age, client.target_money)
+            self.caches[key] = (value_function, Policy.Policy(), {})
+        self.value_function, self.policy, self.action_values = self.caches[key]
         return
 
     def populate_value_function(self, client):  # The name is incorrect. It does more than it claims.
+        self.select_caches(client)
         client_helper_list = list()
 
         start = time.time()
@@ -48,7 +55,7 @@ class ValueFunctionCalculator:
                 client.get_contribution(age),
                 client)
         else:
-            if age == RetirementAge:
+            if age == client.retirement_age:
                 client_helper = ClientHelper.ClientHelper(age, money, portfolio, value, None)
             else:
                 # Fetch client helper from a map or something
@@ -56,55 +63,16 @@ class ValueFunctionCalculator:
         return client_helper
 
     def simulate_value_function(self, age, money, portfolio, contribution, client):
-        val_prev_portfolio = 0
-        val_same_portfolio = 0
-        val_next_portfolio = 0
-        monies = 0
-
-        val_prev_portfolio_ref = None
-        val_same_portfolio_ref = None
-        val_next_portfolio_ref = None
-        returns = 0
-        money_diff = 0
-        for i in range(self.simulation_number):
-            portfolio_return = self.portfolios[portfolio - 1].sample_return()  # portfolios are one-based, hence the - 1
-            total_money = np.floor(money * (1 + portfolio_return) + contribution)
-            monies += total_money
-            money_diff += total_money - money
-            returns += portfolio_return
-
-            val_same_portfolio_ref = self.get_or_compute_value_function(age + 1, total_money, portfolio, client)
-            val_same_portfolio += val_same_portfolio_ref.value
-
-            if portfolio == 1:
-                val_prev_portfolio = -math.inf
-                val_next_portfolio_ref = self.get_or_compute_value_function(age + 1, total_money, portfolio + 1, client)
-                val_next_portfolio += val_next_portfolio_ref.value
-            elif portfolio == len(self.portfolios):
-                val_prev_portfolio_ref = self.get_or_compute_value_function(age + 1, total_money, portfolio - 1, client)
-                val_prev_portfolio += val_prev_portfolio_ref.value
-                val_next_portfolio = -math.inf
-            else:
-                val_prev_portfolio_ref = self.get_or_compute_value_function(age + 1, total_money, portfolio - 1, client)
-                val_prev_portfolio += val_prev_portfolio_ref.value
-                val_next_portfolio_ref = self.get_or_compute_value_function(age + 1, total_money, portfolio + 1, client)
-                val_next_portfolio += val_next_portfolio_ref.value
-
-        monies_average = monies / self.simulation_number
-
-        val_prev_portfolio, val_same_portfolio, val_next_portfolio = self.round_values(
-            val_prev_portfolio / self.simulation_number,
-            val_same_portfolio / self.simulation_number,
-            val_next_portfolio / self.simulation_number,
-            2)
+        # The previous, same, and next portfolios, without the ones that don't exist.
+        actions = [p for p in range(portfolio - 1, portfolio + 2) if 1 <= p <= len(self.portfolios)]
+        results = [self.get_or_compute_action_value(age, money, action, contribution, client) for action in actions]
 
         # Set the value function and policy
-        values = [val_prev_portfolio, val_same_portfolio, val_next_portfolio]
-        largest_value_index = np.argmax(values)
-        max_value = values[largest_value_index]
+        largest_value_index = np.argmax([value for value, _ in results])
+        max_value, monies_average = results[largest_value_index]
         self.value_function.set_value_function(age, money, max_value, portfolio)
 
-        chosen_portfolio = portfolio - 1 + largest_value_index
+        chosen_portfolio = actions[largest_value_index]
         self.policy.set_policy(age, money, portfolio, chosen_portfolio)
 
         # Set the client helper.
@@ -115,6 +83,18 @@ class ValueFunctionCalculator:
         self.value_function.set_client_helper(age, money, client_helper, portfolio)
         return client_helper
 
-    @staticmethod
-    def round_values(number1, number2, number3, rounding):
-        return round(number1, rounding), round(number2, rounding), round(number3, rounding)
+    # The average value and average money after a year in the chosen portfolio. Next year's choice is made inside the
+    # expectation, after this year's return is known. It doesn't depend on the portfolio the client comes from.
+    def get_or_compute_action_value(self, age, money, chosen_portfolio, contribution, client):
+        key = (age, money, chosen_portfolio)
+        if key not in self.action_values:
+            values = 0
+            monies = 0
+            for i in range(self.simulation_number):
+                portfolio_return = self.portfolios[chosen_portfolio - 1].sample_return()  # portfolios are one-based, hence the - 1
+                total_money = np.floor(money * (1 + portfolio_return) + contribution)
+                monies += total_money
+                values += self.get_or_compute_value_function(age + 1, total_money, chosen_portfolio, client).value
+
+            self.action_values[key] = (round(values / self.simulation_number, 2), monies / self.simulation_number)
+        return self.action_values[key]

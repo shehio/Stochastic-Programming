@@ -1,10 +1,11 @@
 class Client:
 
-    def __init__(self, name, start_age, retirement_age, initial_balance):
+    def __init__(self, name, start_age, retirement_age, initial_balance, target_money=2079):
         self.name = name
         self.start_age = start_age
         self.retirement_age = retirement_age
         self.initial_balance = initial_balance
+        self.target_money = target_money
         self.contributions = {}
         self.populate_contributions()
 
