@@ -7,10 +7,10 @@ If you come from the computer science society, then this is a simple case of Rei
 
 ## The model
 
-- A client starts at some age with an initial balance, contributes a salary-based amount every year, and retires at 67 with a target balance.
+- A client starts at some age with an initial balance, contributes a salary-based amount every year, and retires at a given age with a target balance (`Client.py`; the clients in `Main.py` all retire at 67 with a target of 2079).
 - There are 8 available portfolios built from 7 asset classes, ordered from aggressive to conservative, each with its own fee. Asset returns are sampled from a multivariate lognormal distribution: arithmetic (simple-return) means, standard deviations, and correlations are moment-matched to the parameters of the underlying multivariate normal.
 - **State:** (age, wealth bucket, current portfolio). Wealth is discretized into buckets of size `step` between a lower and an upper bound.
-- **Action:** each year, stay in the current portfolio or move to the adjacent one (previous/next).
+- **Action:** each year, stay in the current portfolio or move to the adjacent one (previous/next). The chosen portfolio earns that year's return.
 - **Reward:** at retirement, a shortfall utility — CRRA-style utility of wealth (`w^0.7 / 0.7`), minus a linear penalty when wealth falls short of the target.
 - **Solution:** backward-recursive value iteration. The value of each (state, action) pair is estimated by Monte Carlo simulation (`simulation_number` samples of portfolio returns per state), memoized so every state is computed once.
 
@@ -34,7 +34,7 @@ Clients, wealth bounds, bucket `step`, and `simulation_number` are configured at
 | File | Purpose |
 |---|---|
 | `Main.py` | Entry point: defines clients and solver parameters, prints trajectories. |
-| `Client.py` | Client profile: ages, initial balance, yearly contributions. |
+| `Client.py` | Client profile: ages, initial balance, target balance, yearly contributions. |
 | `PortfolioFactory.py` | The 8 portfolios and the lognormal-to-normal parameter transformations. |
 | `Portfolio.py` | Samples a fee-adjusted portfolio return from the multivariate lognormal. |
 | `ValueFunctionCalculator.py` | The backward-recursive Monte Carlo value iteration. |
